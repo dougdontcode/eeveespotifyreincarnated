@@ -3,23 +3,24 @@
 # EeveeSpotifyReincarnated
 
 **Maintainers:** [jaydenjcpy](https://github.com/jaydenjcpy) & [faroukbmiled](https://github.com/faroukbmiled) & [Mod4](https://github.com/M0d-4) <br />
-**Last Update:** `10/5/26` **Spotify Version:** `9.1.88`
+**Last Update:** `12/1/26` **Spotify Version:** `9.2.2`
 
 This tweak makes Spotify think you have a Premium subscription, granting free listening, just like Spotilife, and provides some additional features like custom lyrics.
 
 > [!NOTE]
 > The original EeveeSpotify repository was disabled due to a [DMCA takedown](https://github.com/github/dmca/blob/master/2025/08/2025-08-14-spotify.md). This repository will not contain IPA packages in the repo itself.
+>
+
+> [!CAUTION]
+> The **only** safe way to install EeveeSpotify is to install from this github repo, the subreddit (r/eeveespotifyipa) or the telegram channel. Every other place is marked as unsafe and is not to be trusted. 
 
 ## Custom Lyrics Support
 
 **Spotify 9.1.56 and above** - Full custom lyrics functionality is available with the following providers:
 - **SpicyLyrics**
-- **Musixmatch\***
 - **LRCLIB**
 - **Genius**
 - **PetitLyrics**
-
-<sup>*Musixmatch requires you to input a user token to retrieve lyrics. EeveeSpotifyReincarnated supports requesting an Anonymous Token to retrieve this functionality.</sup>
 
 ## How to build an EeveeSpotify IPA using Github actions
 > [!NOTE]
@@ -54,21 +55,17 @@ In March 2026, users of the latest EeveeSpotifyRevivedPublic release (v9.1.28) e
 
 Today, EeveeSpotifyReincarnated is maintained by [jaydenjcpy](https://github.com/jaydenjcpy), [faroukbmiled](https://github.com/faroukbmiled), and [Mod4](https://github.com/M0d-4), keeping the tweak alive as Spotify keeps changing.
 
-
-
 ## Restrictions
 
 Please refrain from opening issues about the following features, as they are server-sided and will **NEVER** work:
 
-- Very High audio quality
-- Native playlist downloading (you can download podcast episodes though)
+- Very High/Lossless audio quality
 - Jam (hosting a Spotify Jam and joining it remotely requires Premium; only joining in-person works)
 - AI DJ/Playlist
 - Spotify Connect (When using Spotify Connect, the device will act as a remote control and stream directly to the connected device. This is a server-sided limitation and is beyond the control of EeveeSpotify, so it will behave as if you have a Free subscription while using this feature.)
 
 ## [Common Issues](https://github.com/jaydenjcpy/EeveeSpotifyReincarnated/blob/Master/common_issues.md)
 Please check out the hyperlink above before opening an issue
-
 
 ## Lyrics Support
 
@@ -78,9 +75,9 @@ EeveeSpotify replaces Spotify monthly limited lyrics with one of the following f
 
 - LRCLIB: The most open service, offering time-synced lyrics. However, it lacks lyrics for many songs.
 
-- Musixmatch: The service Spotify uses. Provides time-synced lyrics for many songs, but you'll need a user token to use this source. To obtain the token, download Musixmatch from the App Store, sign up, then go to Settings > Get help > Copy debug info, and paste it into EeveeSpotify alert. You can also extract the token using MITM.
-
 - PetitLyrics: Offers plenty of time-synced Japanese and some international lyrics.
+
+- SpicyLyrics : Provides word-by-word karaoke lyrics. A built-in key is used by default. You can use your own key if you want to.
 
 If the tweak is unable to find a song or process the lyrics, you'll see a "Couldn't load the lyrics for this song" message. The lyrics might be wrong for some songs when using Genius due to how the tweak searches songs. While I've made it work in most cases, kindly refrain from opening issues about it.
 
@@ -119,7 +116,13 @@ Thanks for all of the community's support, also, thanks to all the devs who work
 
 [Spikerko](https://github.com/Spikerko)
 
+[Glonq](https://github.com/Glongq)
+
 - This project is a fork of [Meeep1/EeveeSpotifyRevivedPublic](https://github.com/Meeep1/EeveeSpotifyRevivedPublic).
+
+## Vibecoded Pull Requests & AI generated Commit Comments
+
+Please note that there are some vibecoded pull requests and ai generated commit comments in this repository.
 
 ## Disclaimer
 

@@ -4,23 +4,6 @@ import Combine
 extension EeveeLyricsSettingsViewModel {
     func setupBindings() {
         $lyricsOptions
-            .map(\.musixmatchLanguage)
-            .sink { [weak self] language in
-                guard let self = self else { return }
-                
-                let isValidLanguage = language.isEmpty || language ~= "^[\\w\\d]{2}$"
-                
-                if isValidLanguage {
-                    self.showMusixmatchInvalidLanguageWarning = false
-                    MusixmatchLyricsRepository.shared.selectedLanguage = language
-                    return
-                }
-                
-                self.showMusixmatchInvalidLanguageWarning = true
-            }
-            .store(in: &cancellables)
-        
-        $lyricsOptions
             .map(\.lrclibUrl)
             .map { urlString -> AnyPublisher<LrclibURLState, Never> in
                 guard let url = URL(string: urlString) else {
@@ -42,32 +25,24 @@ extension EeveeLyricsSettingsViewModel {
             .switchToLatest()
             .receive(on: DispatchQueue.main)
             .assign(to: &$lrclibURLState)
-        
-        $musixmatchToken
+
+        // Saved lyrics belong to the options they were fetched with.
+        $lyricsOptions
+            .map(\.downloadOptions)
+            .removeDuplicates()
             .dropFirst()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] tokenString in
-                guard let self = self else { return }
-                
-                if let token = self.getMusixmatchTokenFromDebugInfo(tokenString) {
-                    self.musixmatchToken = token
-                    return
-                }
-                
-                if let token = self.getMusixmatchToken(tokenString) {
-                    UserDefaults.musixmatchToken = token
-                }
+            .debounce(for: .milliseconds(500), scheduler: DispatchQueue.main)
+            .sink { _ in
+                LyricsNotFoundStore.shared.resetForLookupOptionsChange()
+                NativeOfflineLyrics.shared.reconcileAll()
+                EeveeOfflineLyricsDownloader.shared.refreshForCurrentSource(userInitiated: true)
             }
             .store(in: &cancellables)
-        
+
         $lyricsSource
             .dropFirst()
             .sink { [weak self] newSource in
                 guard let self = self else { return }
-                
-                if newSource == .musixmatch && self.musixmatchToken.isEmpty {
-                    // Token field is always visible in UI - no alert needed
-                }
                 
                 if newSource == .lrclib {
                     self.lyricsOptions.lrclibUrl = LrclibLyricsRepository.originalApiUrl
@@ -76,9 +51,14 @@ extension EeveeLyricsSettingsViewModel {
                 UserDefaults.lyricsSource = newSource
 
                 // Everything cached for the old provider (prefetch, custom lyrics
-                // view data, Musixmatch cache) must go, or revisiting a song
+                // view data) must go, or revisiting a song
                 // would keep serving the old provider's lyrics.
                 invalidateLyricsForSourceChange()
+
+                // Queue the new provider's text for every saved track; offline the
+                // old provider's text stays visible until each one is replaced.
+                NativeOfflineLyrics.shared.reconcileAll()
+                EeveeOfflineLyricsDownloader.shared.refreshForCurrentSource(userInitiated: true)
 
                 // Spotify keeps its own copy of lyrics it already loaded, which the tweak
                 // can't clear, so the new source is only used everywhere after a restart.

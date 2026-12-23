@@ -27,6 +27,7 @@ struct ScrollFeedAdServiceGroup: HookGroup {}
 struct ScrollFeedAdControllerGroup: HookGroup {}
 struct RealTimeAdControllerServiceGroup: HookGroup {}
 struct AdsBaseSwiftServiceGroup: HookGroup {}
+struct AdsBaseServiceGroup: HookGroup {}
 struct AudioAdPiPCoordinatorServiceGroup: HookGroup {}
 struct AdsInstrumentationServiceGroup: HookGroup {}
 struct AdsElementServiceGroup: HookGroup {}
@@ -176,6 +177,11 @@ class SponsoredPlaylistHeaderServiceKill: ClassHook<NSObject> {
 
 // Rendering fallback for a sponsored header that was already materialized
 // before its service hook became active. Generic Spotify banners stay intact.
+// Hide in place, never detach: hosts can activate constraints against these
+// views after attach, and a detached view turns that into a
+// "no common ancestor" NSLayoutConstraint exception (the CMP banner crash,
+// confirmed on device 2026-11-26). The same applies to every view kill in
+// this file.
 class SponsoredPlaylistHeaderViewKill: ClassHook<UIView> {
     typealias Group = SponsoredPlaylistHeaderViewGroup
     static let targetName =
@@ -187,7 +193,6 @@ class SponsoredPlaylistHeaderViewKill: ClassHook<UIView> {
         target.isUserInteractionEnabled = false
         if target.superview != nil {
             adlog("AdsSponsoredPlaylistHeaderCentralView")
-            target.removeFromSuperview()
         }
     }
 }
@@ -232,7 +237,6 @@ class EmbeddedAdAdapterElementUIKill: ClassHook<NSObject> {
         view.isUserInteractionEnabled = false
         if view.superview != nil {
             adlog("EmbeddedAdAdapterElementUI (scroll-feed ad card)")
-            view.removeFromSuperview()
         }
     }
 }
@@ -325,6 +329,17 @@ class AdsBaseSwiftServiceKill: ClassHook<NSObject> {
 
     func load() {
         adlog("AdsBaseSwiftServiceImpl.load")
+    }
+}
+
+// Spotify 9.2 replaced AdsPlatform_AdsBaseSwiftImpl with AdsPlatform_AdsBaseImpl.
+class AdsBaseServiceKill: ClassHook<NSObject> {
+    typealias Group = AdsBaseServiceGroup
+    static let targetName =
+        "_TtC23AdsPlatform_AdsBaseImpl18AdsBaseServiceImpl"
+
+    func load() {
+        adlog("AdsBaseServiceImpl.load")
     }
 }
 
@@ -432,7 +447,6 @@ class HtmlAdElementUIKill: ClassHook<NSObject> {
         view.isUserInteractionEnabled = false
         if view.superview != nil {
             adlog("HtmlAdElementUI")
-            view.removeFromSuperview()
         }
     }
 }
@@ -450,7 +464,6 @@ class DSAMainViewKill: ClassHook<NSObject> {
         view.isUserInteractionEnabled = false
         if view.superview != nil {
             adlog("DSAMainView")
-            view.removeFromSuperview()
         }
     }
 }
@@ -500,6 +513,7 @@ func activateEeveeAdBlockerExtended() {
         (LeavebehindAdElementProviderKill.targetName, "LeavebehindAdElementProvider", { ScrollFeedAdControllerGroup().activate() }),
         (RealTimeAdControllerServiceKill.targetName, "RealTimeAdControllerServiceImpl", { RealTimeAdControllerServiceGroup().activate() }),
         (AdsBaseSwiftServiceKill.targetName, "AdsBaseSwiftServiceImpl", { AdsBaseSwiftServiceGroup().activate() }),
+        (AdsBaseServiceKill.targetName, "AdsBaseServiceImpl", { AdsBaseServiceGroup().activate() }),
         (AudioAdPiPCoordinatorServiceKill.targetName, "AudioAdPictureInPictureCoordinatorService", { AudioAdPiPCoordinatorServiceGroup().activate() }),
         (AdsInstrumentationServiceKill.targetName, "AdsInstrumentationServiceImpl", { AdsInstrumentationServiceGroup().activate() }),
         (AdsElementServiceKill.targetName, "ElementServiceImpl", { AdsElementServiceGroup().activate() }),

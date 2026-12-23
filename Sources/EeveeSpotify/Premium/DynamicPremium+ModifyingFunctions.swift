@@ -51,6 +51,7 @@ private let propertyReplacements = [
     EeveePropertyReplacement(name: "enable_pick_and_shuffle_dynamic_cap", modification: .remove),
     EeveePropertyReplacement(name: "pick_and_shuffle_timecap", modification: .remove),
     EeveePropertyReplacement(scope: "ios-feature-queue", modification: .remove),
+    EeveePropertyReplacement(name: "enable_queue_expiration", scope: "core-player", modification: .forceBool(false)),
     
     // also capping idk
     EeveePropertyReplacement(name: "enable_free_on_demand_experiment", modification: .remove),
@@ -391,7 +392,57 @@ private let propertyReplacements = [
 ]
 
 private func modifyAssignedValues(_ values: inout [AssignedValue]) {
-    for replacement in propertyReplacements {
+    applyPropertyReplacements(propertyReplacements, to: &values)
+
+    for index in values.indices {
+        let scope = values[index].propertyID.scope.lowercased()
+        let name = values[index].propertyID.name.lowercased()
+        guard case .boolValue(let b) = values[index].structuredValue, b.value else { continue }
+        if isCohortAdOrUpsellFlag(scope: scope, name: name) {
+            values[index].boolValue = BoolValue.with { $0.value = false }
+            writeDebugLog("[ORACLE][COHORT_FLAG_KILLED] \(scope).\(name)")
+        }
+    }
+}
+
+/// Rewrites 9.2's remote configuration (remote-config-resolver/v3/configuration),
+/// a serialized `ResolveResponse`. On 9.2 it replaces the bootstrap and customize
+/// responses modifyRemoteConfiguration rewrites, so none of propertyReplacements
+/// reach it; only the crossfade replacements are applied here so far. Returns nil
+/// when the bytes are not that proto or nothing changed, so the caller leaves the
+/// response untouched.
+func rewriteRemoteConfigurationData(_ data: Data) -> Data? {
+    guard var response = try? ResolveResponse(serializedBytes: data),
+          !response.configuration.assignedValues.isEmpty else { return nil }
+
+    let replacements = EeveeCrossfade.replacements + [
+        // 9.2's remote config can flip automix off even though ios-feature-settings.
+        // automix_enabled is forced above; keep the Playback settings row visible.
+        EeveePropertyReplacement(name: "automix_enabled", scope: "ios-feature-settings", modification: .forceBool(true))
+    ]
+    func summary() -> String {
+        replacements.compactMap { replacement in
+            guard let scope = replacement.scope, let name = replacement.name else { return nil }
+            let value = response.configuration.assignedValues.first {
+                $0.propertyID.scope == scope && $0.propertyID.name == name
+            }
+            return "\(scope).\(name)=\(value.map { "\($0.boolValue.value)" } ?? "absent")"
+        }.joined(separator: " ")
+    }
+
+    let before = response.configuration.assignedValues
+    let beforeSummary = summary()
+    applyPropertyReplacements(replacements, to: &response.configuration.assignedValues)
+    guard response.configuration.assignedValues != before else {
+        writeDebugLog("[RemoteConfig] Nothing to change: \(beforeSummary)")
+        return nil
+    }
+    writeDebugLog("[RemoteConfig] Rewrote \(before.count) values; before[\(beforeSummary)] after[\(summary())]")
+    return try? response.serializedData()
+}
+
+private func applyPropertyReplacements(_ replacements: [EeveePropertyReplacement], to values: inout [AssignedValue]) {
+    for replacement in replacements {
         let matchingIndices = values.indices.filter({ index in
             let value = values[index]
             let nameMatches = replacement.name.map { value.propertyID.name == $0 } ?? true
@@ -424,16 +475,6 @@ private func modifyAssignedValues(_ values: inout [AssignedValue]) {
             }
         }
     }
-
-    for index in values.indices {
-        let scope = values[index].propertyID.scope.lowercased()
-        let name = values[index].propertyID.name.lowercased()
-        guard case .boolValue(let b) = values[index].structuredValue, b.value else { continue }
-        if isCohortAdOrUpsellFlag(scope: scope, name: name) {
-            values[index].boolValue = BoolValue.with { $0.value = false }
-            writeDebugLog("[ORACLE][COHORT_FLAG_KILLED] \(scope).\(name)")
-        }
-    }
 }
 
 func isCohortAdOrUpsellFlag(scope: String, name: String) -> Bool {
@@ -447,6 +488,29 @@ func isCohortAdOrUpsellFlag(scope: String, name: String) -> Bool {
         "upsell", "upsells", "sponsored", "adssponsoredcontext", "realtimead"
     ]
     return tokens.contains { adTokens.contains($0) }
+}
+
+/// Rewrites a serialized `AccountAttributesResponse` to Premium, using the same
+/// attribute policy as every other premium patch. Returns nil when the bytes are
+/// not that proto, so the caller leaves the response untouched.
+func rewriteAccountAttributesData(_ data: Data) -> Data? {
+    guard var response = try? AccountAttributesResponse(serializedBytes: data) else { return nil }
+    guard !response.accountAttributes.isEmpty else { return nil }
+
+    func describe(_ key: String) -> String {
+        response.accountAttributes[key].map { "\($0.value.map { "\($0)" } ?? "nil")" } ?? "absent"
+    }
+    func summary() -> String {
+        "on-demand=\(describe("on-demand")) player-license=\(describe("player-license")) type=\(describe("type"))"
+    }
+
+    let before = summary()
+    modifyAttributes(&response.accountAttributes)
+    writeDebugLog(
+        "[Attributes] Rewrote \(response.accountAttributes.count) account attributes; "
+        + "before[\(before)] after[\(summary())]"
+    )
+    return try? response.serializedData()
 }
 
 private func modifyAttributes(_ attributes: inout [String: AccountAttribute]) {
@@ -489,6 +553,10 @@ private func modifyAttributes(_ attributes: inout [String: AccountAttribute]) {
     }
 
     attributes["catalogue"] = AccountAttribute.with {
+        $0.stringValue = "premium"
+    }
+
+    attributes["product"] = AccountAttribute.with {
         $0.stringValue = "premium"
     }
 
@@ -546,6 +614,58 @@ private func modifyAttributes(_ attributes: inout [String: AccountAttribute]) {
 
     attributes["unrestricted"] = AccountAttribute.with {
         $0.boolValue = true
+    }
+
+    // Product-state consolidation:
+    // these keys used to be forced only at the SPTCoreProductState getter
+    // surface (EeveePremiumForce), so consumers reading the product-state
+    // store directly (values() dictionaries, the C++ core) still saw the
+    // server's values while getter consumers saw the forced ones. Setting
+    // them here, at the source the store is built from, gives every reader
+    // the same value; the getter allowlist now only keeps
+    // "previous-streaming-rules", which the attribute map cannot express.
+    // Values are byte-identical to the old getter forcing.
+    attributes["audio-ad-frequency"] = AccountAttribute.with {
+        $0.stringValue = "0"
+    }
+
+    attributes["video-ad-frequency"] = AccountAttribute.with {
+        $0.stringValue = "0"
+    }
+
+    attributes["ad-formats"] = AccountAttribute.with {
+        $0.stringValue = ""
+    }
+
+    attributes["shuffle"] = AccountAttribute.with {
+        $0.stringValue = "0"
+    }
+
+    attributes["shuffle-mode"] = AccountAttribute.with {
+        $0.stringValue = "0"
+    }
+
+    // Server pushes these to trigger ForcedLogoutDaemon /
+    // AccessTokenRevokerDaemon. Empty at the source neutralizes the push
+    // for every product-state reader, not just the ObjC getters.
+    attributes["forced_logout"] = AccountAttribute.with {
+        $0.stringValue = ""
+    }
+
+    attributes["forced_logout_abroad_since"] = AccountAttribute.with {
+        $0.stringValue = ""
+    }
+
+    attributes["force_logout"] = AccountAttribute.with {
+        $0.stringValue = ""
+    }
+
+    attributes["logout_required"] = AccountAttribute.with {
+        $0.stringValue = "0"
+    }
+
+    attributes["session_invalidated"] = AccountAttribute.with {
+        $0.stringValue = "0"
     }
 
     // Premium-vs-free product-state deltas. boolValue serializes as "0"/"1".
@@ -615,4 +735,27 @@ private func modifyAttributes(_ attributes: inout [String: AccountAttribute]) {
             attributes.removeValue(forKey: name)
         }
     }
+
+// Apply offline account overrides for local playlist sync or Pixie companion
+let needsLocalSyncOffline = UserDefaults.patchType.isPatching && LocalPlaylistDownload.launchEnabled
+
+if needsLocalSyncOffline || pixieCompanionPresent {
+    attributes["offline"] = AccountAttribute.with { $0.boolValue = true }
+    
+    if needsLocalSyncOffline {
+        writeDebugLog("[LOCAL_SYNC] Applied offline account override")
+    }
+    
+    if pixieCompanionPresent {
+        // Pixie companion (native offline downloads): on Spotify 9.2 the offline core reads these four
+        // entitlements from this response, not from the product-state objects Pixie also rewrites.
+        attributes["can-use-offline"] = AccountAttribute.with { $0.boolValue = true }
+        attributes["max-offline-tracks"] = AccountAttribute.with { $0.longValue = 10_000 }
+        attributes["max-offline-downloads-per-device"] = AccountAttribute.with { $0.longValue = 10_000 }
+    }
 }
+}
+
+// Pixie (native downloads) is loaded next to Eevee.
+let pixieCompanionPresent: Bool =
+    dlsym(UnsafeMutableRawPointer(bitPattern: -2), "SAPUpdateArtistDownloadsExternal") != nil
